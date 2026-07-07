@@ -1,0 +1,939 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Simon Says — Arcade Edition</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Cdefs%3E%3CclipPath id='c'%3E%3Ccircle cx='24' cy='24' r='22'/%3E%3C/clipPath%3E%3C/defs%3E%3Cg clip-path='url(%23c)'%3E%3Crect x='2' y='2' width='22' height='22' fill='%2322c55e'/%3E%3Crect x='24' y='2' width='22' height='22' fill='%23ef4444'/%3E%3Crect x='2' y='24' width='22' height='22' fill='%23eab308'/%3E%3Crect x='24' y='24' width='22' height='22' fill='%233b82f6'/%3E%3C/g%3E%3Ccircle cx='24' cy='24' r='22' fill='none' stroke='%230b0910' stroke-width='3'/%3E%3Ccircle cx='24' cy='24' r='9' fill='%230b0910'/%3E%3Cpath d='M25.5 17 L19.5 26 H23.5 L22 31.5 L29 21.5 H25 Z' fill='%23ffb020'/%3E%3C/svg%3E">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/tailwindcss/2.2.19/tailwind.min.css"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  /* =========================================================
+     DESIGN TOKENS
+     Direction: 80s arcade cabinet. Pixel marquee title, amber
+     LED scoreboard, brushed-metal bezel with corner screws,
+     faint CRT scanlines. Game-color quads (G/R/Y/B) stay pure
+     and untouched — everything else is built around them.
+  ========================================================= */
+  :root {
+    --page-bg-1: #16121f;
+    --page-bg-2: #09070d;
+    --ink: #eee9f5;
+    --ink-dim: #a79cc2;
+    --bezel-1: #29233a;
+    --bezel-2: #171320;
+    --bezel-edge: #4a3f66;
+    --bezel-screw: #060509;
+    --led-amber: #ffb020;
+    --led-amber-dim: rgba(255, 176, 32, 0.35);
+    --card-bg: rgba(24, 20, 34, 0.65);
+    --card-border: rgba(168, 130, 255, 0.25);
+    --center-btn-bg: #100c18;
+    --scanline-opacity: 0.05;
+  }
+
+  html[data-theme="light"] {
+    --page-bg-1: #efe9fb;
+    --page-bg-2: #dcd2f4;
+    --ink: #241c3b;
+    --ink-dim: #6c6088;
+    --bezel-1: #fbf8ff;
+    --bezel-2: #e3dcf5;
+    --bezel-edge: #c7b8ec;
+    --bezel-screw: #b9abda;
+    --led-amber: #c2670a;
+    --led-amber-dim: rgba(194, 103, 10, 0.3);
+    --card-bg: rgba(255, 255, 255, 0.75);
+    --card-border: rgba(124, 79, 209, 0.25);
+    --center-btn-bg: #ffffff;
+    --scanline-opacity: 0.025;
+  }
+
+  * { box-sizing: border-box; }
+
+  body {
+    background: radial-gradient(circle at 50% 15%, var(--page-bg-1) 0%, var(--page-bg-2) 75%);
+    font-family: 'Space Grotesk', system-ui, sans-serif;
+    color: var(--ink);
+    transition: background 0.4s ease, color 0.4s ease;
+    min-height: 100vh;
+    min-height: 100dvh;
+    position: relative;
+    overflow-x: hidden;
+  }
+
+  /* Faint CRT scanline texture over the whole viewport */
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background: repeating-linear-gradient(
+      to bottom,
+      rgba(255,255,255,var(--scanline-opacity)) 0px,
+      rgba(255,255,255,var(--scanline-opacity)) 1px,
+      transparent 1px,
+      transparent 3px
+    );
+    pointer-events: none;
+    z-index: 100;
+  }
+
+  .pixel-font { font-family: 'Press Start 2P', monospace; }
+
+  /* ---------- Marquee title ---------- */
+  .marquee-title {
+    font-size: clamp(1.15rem, 5vw, 2.1rem);
+    letter-spacing: 0.06em;
+    color: var(--ink);
+    text-shadow:
+      0 0 6px rgba(168, 130, 255, 0.9),
+      0 0 18px rgba(168, 130, 255, 0.5),
+      0 0 36px rgba(168, 130, 255, 0.25);
+    line-height: 1.4;
+  }
+
+  .bulb-row {
+    display: flex;
+    justify-content: center;
+    gap: 7px;
+    margin-top: 10px;
+  }
+  .bulb {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--led-amber);
+    box-shadow: 0 0 6px 1px var(--led-amber-dim);
+    animation: bulbFlicker 2.4s ease-in-out infinite;
+  }
+  .bulb:nth-child(odd) { animation-delay: 0.15s; }
+  .bulb:nth-child(3n) { animation-delay: 0.4s; }
+  .bulb:nth-child(4n) { animation-delay: 0.65s; }
+  @keyframes bulbFlicker {
+    0%, 100% { opacity: 0.35; }
+    50% { opacity: 1; }
+  }
+
+  .tagline { color: var(--ink-dim); }
+
+  /* ---------- Cabinet shell (holds scoreboard + pad) ---------- */
+  .cabinet {
+    position: relative;
+    background: linear-gradient(155deg, var(--bezel-1), var(--bezel-2));
+    border: 1px solid var(--bezel-edge);
+    border-radius: 28px;
+    padding: 22px 18px 26px;
+    box-shadow:
+      0 0 0 1px rgba(0,0,0,0.3),
+      0 24px 60px rgba(0,0,0,0.55),
+      inset 0 1px 0 rgba(255,255,255,0.06);
+    transition: background 0.4s ease, border-color 0.4s ease;
+  }
+
+  /* Corner screws — small decorative bevels, purely cabinet-flavor */
+  .screw {
+    position: absolute;
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    background: radial-gradient(circle at 35% 30%, #8a7fae 0%, var(--bezel-screw) 65%);
+    box-shadow: 0 1px 2px rgba(0,0,0,0.6), inset 0 0 1px rgba(255,255,255,0.4);
+  }
+  .screw::after {
+    content: '';
+    position: absolute;
+    top: 50%; left: 50%;
+    width: 6px; height: 1.5px;
+    background: rgba(0,0,0,0.5);
+    transform: translate(-50%, -50%) rotate(35deg);
+  }
+  .screw-tl { top: 10px; left: 10px; }
+  .screw-tr { top: 10px; right: 10px; }
+  .screw-bl { bottom: 10px; left: 10px; }
+  .screw-br { bottom: 10px; right: 10px; }
+
+  /* ---------- LED scoreboard strip ---------- */
+  .led-strip {
+    display: flex;
+    justify-content: center;
+    gap: 14px;
+    background: #000;
+    border-radius: 10px;
+    padding: 12px 10px;
+    margin-bottom: 20px;
+    box-shadow: inset 0 2px 6px rgba(0,0,0,0.8), inset 0 0 0 1px rgba(255,255,255,0.04);
+  }
+  .led-unit { text-align: center; min-width: 84px; }
+  .led-label {
+    font-size: 0.55rem;
+    letter-spacing: 0.15em;
+    color: var(--ink-dim);
+    display: block;
+    margin-bottom: 6px;
+  }
+  .led-value {
+    font-size: clamp(1.1rem, 4.5vw, 1.6rem);
+    color: var(--led-amber);
+    text-shadow: 0 0 6px var(--led-amber-dim), 0 0 14px var(--led-amber-dim);
+    letter-spacing: 0.05em;
+  }
+  .led-divider {
+    width: 1px;
+    background: rgba(255,255,255,0.08);
+    margin: 2px 0;
+  }
+
+  /* ---------- Quadrant pad ---------- */
+  /* Resting-state colors are kept close to full strength (not heavily dimmed)
+     so all four quadrants read as clearly distinct colors even before any
+     flash — dimming too far was making them blur into one dark disc. */
+  .quad {
+    transition: filter 0.15s ease, transform 0.1s ease, opacity 0.15s ease;
+    filter: brightness(0.88) saturate(1);
+    cursor: pointer;
+    position: relative;
+  }
+  html[data-theme="light"] .quad { filter: brightness(0.96) saturate(1.05); }
+  .quad:hover:not(.locked) { filter: brightness(1.02) saturate(1.1); }
+  html[data-theme="light"] .quad:hover:not(.locked) { filter: brightness(1.08) saturate(1.1); }
+  .quad:active:not(.locked) { transform: scale(0.97); }
+  .quad.locked { cursor: not-allowed; }
+
+  .quad.lit { filter: brightness(1.4) saturate(1.5); }
+  .quad.lit-green  { box-shadow: 0 0 40px 10px rgba(34, 197, 94, 0.9) inset, 0 0 60px 15px rgba(34,197,94,0.6); }
+  .quad.lit-red    { box-shadow: 0 0 40px 10px rgba(239, 68, 68, 0.9) inset, 0 0 60px 15px rgba(239,68,68,0.6); }
+  .quad.lit-yellow { box-shadow: 0 0 40px 10px rgba(234, 179, 8, 0.9) inset, 0 0 60px 15px rgba(234,179,8,0.6); }
+  .quad.lit-blue   { box-shadow: 0 0 40px 10px rgba(59, 130, 246, 0.9) inset, 0 0 60px 15px rgba(59,130,246,0.6); }
+
+  /* Small letter legend in each quadrant's outer corner — reinforces which
+     color/position is which independent of color perception alone. */
+  .quad-label {
+    position: absolute;
+    font-size: 0.6rem;
+    color: rgba(0, 0, 0, 0.45);
+    pointer-events: none;
+    letter-spacing: 0.02em;
+    transition: color 0.15s ease;
+  }
+  .quad.lit .quad-label { color: rgba(255, 255, 255, 0.85); }
+  #green .quad-label  { top: 14px; left: 16px; }
+  #red .quad-label    { top: 14px; right: 16px; }
+  #yellow .quad-label { bottom: 14px; left: 16px; }
+  #blue .quad-label   { bottom: 14px; right: 16px; }
+
+  .board-shell {
+    box-shadow:
+      0 0 0 6px #050308,
+      0 0 0 8px var(--bezel-edge),
+      0 20px 45px rgba(0,0,0,0.6);
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    grid-template-rows: 1fr 1fr;
+    gap: 4px;
+    background: #050308; /* shows through the gap as a clean dividing cross */
+    width: 78vw;
+    height: 78vw;
+    max-width: 380px;
+    max-height: 380px;
+    min-width: 210px;
+    min-height: 210px;
+  }
+  @media (min-width: 640px) { .board-shell { width: 320px; height: 320px; } }
+
+  #center-btn {
+    background-color: var(--center-btn-bg);
+    box-shadow: 0 0 15px rgba(168,130,255,0.55), 0 0 30px rgba(168,130,255,0.25), inset 0 0 0 1px rgba(255,255,255,0.06);
+    transition: all 0.2s ease, background-color 0.4s ease;
+    color: var(--ink);
+  }
+  #center-btn:hover { box-shadow: 0 0 25px rgba(168,130,255,0.85), 0 0 50px rgba(168,130,255,0.4); transform: scale(1.05); }
+  #center-btn:active { transform: scale(0.95); }
+
+  /* ---------- Status ticker ---------- */
+  .status-ticker {
+    background: #000;
+    border-radius: 8px;
+    padding: 10px 16px;
+    box-shadow: inset 0 2px 6px rgba(0,0,0,0.8), inset 0 0 0 1px rgba(255,255,255,0.05);
+    min-height: 42px;
+  }
+  #status { color: var(--ink-dim); letter-spacing: 0.02em; }
+
+  @keyframes statusPop {
+    0% { opacity: 0; transform: translateY(3px); }
+    100% { opacity: 1; transform: translateY(0); }
+  }
+  .status-pop { animation: statusPop 0.2s ease; }
+  .status-thinking  { color: #c9a8ff; text-shadow: 0 0 8px rgba(201, 168, 255, 0.6); }
+  .status-your-turn { color: #4ade80; text-shadow: 0 0 8px rgba(74, 222, 128, 0.65); font-weight: 700; }
+  .status-error     { color: #f87171; text-shadow: 0 0 8px rgba(248, 113, 113, 0.65); }
+
+  /* ---------- Utility chip buttons (theme / help) ---------- */
+  .chip-btn {
+    background: var(--card-bg);
+    border: 1px solid var(--card-border);
+    color: var(--ink);
+    backdrop-filter: blur(6px);
+    transition: transform 0.15s ease, filter 0.15s ease;
+  }
+  .chip-btn:hover { filter: brightness(1.2); transform: translateY(-1px); }
+  .chip-btn:active { transform: translateY(0); }
+
+  #theme-toggle {
+    position: relative;
+    width: 54px;
+    height: 28px;
+    border-radius: 999px;
+    cursor: pointer;
+  }
+  #theme-toggle .knob {
+    position: absolute;
+    top: 2px; left: 2px;
+    width: 22px; height: 22px;
+    border-radius: 50%;
+    background: linear-gradient(135deg, #a882ff, #6d5bd0);
+    display: flex; align-items: center; justify-content: center;
+    font-size: 11px;
+    transition: left 0.3s ease;
+  }
+  html[data-theme="light"] #theme-toggle .knob {
+    left: 28px;
+    background: linear-gradient(135deg, #fbbf24, #f59e0b);
+  }
+
+  /* ---------- Cards (overlays reuse this) ---------- */
+  .card-theme { background: var(--card-bg); border-color: var(--card-border); transition: background 0.4s ease, border-color 0.4s ease; }
+  .text-muted-theme { color: var(--ink-dim); }
+  .swatch { width: 12px; height: 12px; border-radius: 3px; display: inline-block; box-shadow: 0 0 8px currentColor; flex-shrink: 0; }
+
+  /* ---------- Shake + fade + modal pop ---------- */
+  @keyframes shake {
+    0%, 100% { transform: translateX(0); }
+    20% { transform: translateX(-10px); }
+    40% { transform: translateX(10px); }
+    60% { transform: translateX(-6px); }
+    80% { transform: translateX(6px); }
+  }
+  .shake { animation: shake 0.4s ease; }
+
+  @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+  .fade-in { animation: fadeIn 0.3s ease forwards; }
+
+  @keyframes modalPop {
+    0% { opacity: 0; transform: scale(0.92) translateY(8px); }
+    100% { opacity: 1; transform: scale(1) translateY(0); }
+  }
+  .modal-pop { animation: modalPop 0.28s cubic-bezier(0.34, 1.56, 0.64, 1) forwards; }
+  #instructions-overlay { backdrop-filter: blur(3px); }
+
+  /* ---------- Responsive fine-tuning ---------- */
+  @media (max-width: 360px) {
+    .led-unit { min-width: 70px; }
+  }
+  @media (max-height: 620px) {
+    .page-header { margin-bottom: 0.5rem !important; }
+    .cabinet { padding: 16px 14px 20px; }
+    .led-strip { margin-bottom: 12px; padding: 8px; }
+    .status-ticker { margin-top: 0.75rem !important; }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .bulb, .shake, .modal-pop, .fade-in, .status-pop { animation: none !important; }
+  }
+
+  /* =========================================================
+     PAGE LAYOUT — header / two-column content / footer
+  ========================================================= */
+  .page-shell { width: 100%; max-width: 960px; margin: 0 auto; }
+
+  .page-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 6px 4px;
+  }
+  .logo-mark { flex-shrink: 0; filter: drop-shadow(0 0 6px rgba(168,130,255,0.35)); }
+  .wordmark { font-size: clamp(0.85rem, 3vw, 1.15rem); letter-spacing: 0.04em; line-height: 1.5; }
+  .wordmark-sub { color: var(--ink-dim); font-size: 0.7rem; letter-spacing: 0.03em; margin-top: -1px; }
+
+  /* Light-strip divider under the header — arcade marquee bulb rail */
+  .light-strip {
+    display: flex;
+    gap: 6px;
+    justify-content: center;
+    padding: 10px 0 22px;
+  }
+  .light-strip .bulb { width: 5px; height: 5px; }
+
+  .content-grid {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 28px;
+    align-items: start;
+  }
+  @media (min-width: 1024px) {
+    .content-grid { grid-template-columns: minmax(0, 420px) 1fr; gap: 40px; }
+  }
+
+  .cabinet-col { display: flex; flex-direction: column; align-items: center; }
+
+  /* Side panel: session stats + quick tips */
+  .side-panel { display: flex; flex-direction: column; gap: 16px; }
+  .panel-card {
+    background: var(--card-bg);
+    border: 1px solid var(--card-border);
+    border-radius: 16px;
+    padding: 18px 20px;
+    backdrop-filter: blur(6px);
+  }
+  .panel-title {
+    font-size: 0.65rem;
+    letter-spacing: 0.12em;
+    color: var(--ink-dim);
+    margin-bottom: 14px;
+  }
+  .stat-row { display: flex; justify-content: space-between; align-items: baseline; padding: 7px 0; border-bottom: 1px dashed var(--card-border); }
+  .stat-row:last-child { border-bottom: none; }
+  .stat-label { font-size: 0.8rem; color: var(--ink-dim); }
+  .stat-value { font-family: 'Press Start 2P', monospace; font-size: 0.85rem; color: var(--led-amber); text-shadow: 0 0 6px var(--led-amber-dim); }
+
+  .tip-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+  .tip-list li { display: flex; gap: 10px; font-size: 0.82rem; color: var(--ink-dim); line-height: 1.45; }
+
+  .link-btn {
+    background: none;
+    border: none;
+    color: #c9a8ff;
+    font-size: 0.8rem;
+    font-weight: 600;
+    cursor: pointer;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+    padding: 0;
+  }
+  .link-btn:hover { color: #ddc4ff; }
+
+  .page-footer {
+    text-align: center;
+    padding: 36px 0 20px;
+    color: var(--ink-dim);
+    font-size: 0.75rem;
+    letter-spacing: 0.02em;
+  }
+  .page-footer .logo-mark { opacity: 0.7; margin: 0 auto 10px; }
+</style>
+</head>
+<body class="min-h-screen flex flex-col items-center p-4 sm:p-6">
+
+  <div class="page-shell relative z-10">
+
+  <!-- Site header: logo + wordmark, utility controls -->
+  <header class="page-header">
+    <div class="flex items-center gap-3">
+      <svg class="logo-mark" width="38" height="38" viewBox="0 0 48 48" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Simon Says logo">
+        <defs><clipPath id="logoClip"><circle cx="24" cy="24" r="22"/></clipPath></defs>
+        <g clip-path="url(#logoClip)">
+          <rect x="2" y="2" width="22" height="22" fill="#22c55e"/>
+          <rect x="24" y="2" width="22" height="22" fill="#ef4444"/>
+          <rect x="2" y="24" width="22" height="22" fill="#eab308"/>
+          <rect x="24" y="24" width="22" height="22" fill="#3b82f6"/>
+        </g>
+        <circle cx="24" cy="24" r="22" fill="none" stroke="#0b0910" stroke-width="3"/>
+        <circle cx="24" cy="24" r="9" fill="#0b0910"/>
+        <path d="M25.5 17 L19.5 26 H23.5 L22 31.5 L29 21.5 H25 Z" fill="#ffb020"/>
+      </svg>
+      <div>
+        <h1 class="wordmark pixel-font">SIMON SAYS</h1>
+        <p class="wordmark-sub">Arcade edition</p>
+      </div>
+    </div>
+    <div class="flex items-center gap-2">
+      <button id="help-btn" aria-label="How to play" class="chip-btn w-9 h-9 rounded-full flex items-center justify-center text-sm font-bold pixel-font">?</button>
+      <button id="theme-toggle" aria-label="Toggle dark/light mode" class="chip-btn"><span class="knob">🌙</span></button>
+    </div>
+  </header>
+
+  <div class="light-strip" aria-hidden="true">
+    <span class="bulb"></span><span class="bulb"></span><span class="bulb"></span><span class="bulb"></span>
+    <span class="bulb"></span><span class="bulb"></span><span class="bulb"></span><span class="bulb"></span>
+    <span class="bulb"></span><span class="bulb"></span><span class="bulb"></span>
+  </div>
+
+  <!-- Main content: game cabinet + session stats side panel -->
+  <div class="content-grid">
+    <div class="cabinet-col">
+      <!-- Cabinet: LED scoreboard + game pad live inside one bezel -->
+      <div class="cabinet">
+        <span class="screw screw-tl" aria-hidden="true"></span>
+        <span class="screw screw-tr" aria-hidden="true"></span>
+        <span class="screw screw-bl" aria-hidden="true"></span>
+        <span class="screw screw-br" aria-hidden="true"></span>
+
+        <!-- Score Tracker, styled as an LED display strip -->
+        <div class="led-strip">
+          <div class="led-unit">
+            <span class="led-label pixel-font">ROUND</span>
+            <span id="score" class="led-value pixel-font">00</span>
+          </div>
+          <div class="led-divider"></div>
+          <div class="led-unit">
+            <span class="led-label pixel-font">BEST</span>
+            <span id="high-score" class="led-value pixel-font">00</span>
+          </div>
+        </div>
+
+        <!-- Game Board -->
+        <main id="board-wrapper" class="relative flex justify-center">
+          <div id="board" class="board-shell relative rounded-full overflow-hidden grid grid-cols-2 grid-rows-2 bg-black">
+            <!-- Green: top-left -->
+            <div id="green" data-color="green" class="quad locked bg-green-500 rounded-tl-full" role="button" aria-label="Green">
+              <span class="quad-label pixel-font" aria-hidden="true">G</span>
+            </div>
+            <!-- Red: top-right -->
+            <div id="red" data-color="red" class="quad locked bg-red-500 rounded-tr-full" role="button" aria-label="Red">
+              <span class="quad-label pixel-font" aria-hidden="true">R</span>
+            </div>
+            <!-- Yellow: bottom-left -->
+            <div id="yellow" data-color="yellow" class="quad locked bg-yellow-500 rounded-bl-full" role="button" aria-label="Yellow">
+              <span class="quad-label pixel-font" aria-hidden="true">Y</span>
+            </div>
+            <!-- Blue: bottom-right -->
+            <div id="blue" data-color="blue" class="quad locked bg-blue-500 rounded-br-full" role="button" aria-label="Blue">
+              <span class="quad-label pixel-font" aria-hidden="true">B</span>
+            </div>
+
+            <!-- Center Start Button -->
+            <button id="center-btn" class="pixel-font absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-20 h-20 sm:w-24 sm:h-24 rounded-full border-2 border-purple-300/70 font-bold text-[0.6rem] sm:text-xs flex items-center justify-center z-10 leading-tight text-center">
+              PRESS<br>START
+            </button>
+          </div>
+        </main>
+
+        <!-- Status ticker -->
+        <div class="status-ticker mt-5 text-center">
+          <p id="status" class="text-sm md:text-base"></p>
+        </div>
+      </div>
+    </div>
+
+    <!-- Side panel: session stats + quick tips (sits beside the cabinet on wide screens, below it on mobile) -->
+    <aside class="side-panel">
+      <div class="panel-card">
+        <p class="panel-title pixel-font">SESSION STATS</p>
+        <div class="stat-row">
+          <span class="stat-label">Games played</span>
+          <span id="stat-games" class="stat-value">00</span>
+        </div>
+        <div class="stat-row">
+          <span class="stat-label">Best this session</span>
+          <span id="stat-session-best" class="stat-value">00</span>
+        </div>
+        <div class="stat-row">
+          <span class="stat-label">Last run</span>
+          <span id="stat-last" class="stat-value">—</span>
+        </div>
+      </div>
+
+      <div class="panel-card">
+        <p class="panel-title pixel-font">QUICK TIPS</p>
+        <ul class="tip-list">
+          <li><span class="swatch bg-purple-300 text-purple-300 mt-0.5"></span><span>Say each color in your head as it flashes — it sticks better than watching alone.</span></li>
+          <li><span class="swatch bg-green-400 text-green-400 mt-0.5"></span><span>The board locks during Simon's turn, so there's no penalty for early taps.</span></li>
+          <li><span class="swatch bg-yellow-400 text-yellow-400 mt-0.5"></span><span>Sequences replay from round one every time — group colors into short chunks.</span></li>
+        </ul>
+        <button id="view-guide-btn" class="link-btn mt-4">View full guide →</button>
+      </div>
+    </aside>
+  </div>
+
+  <!-- Footer -->
+  <footer class="page-footer">
+    <svg class="logo-mark mx-auto" width="22" height="22" viewBox="0 0 48 48" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <defs><clipPath id="logoClipFooter"><circle cx="24" cy="24" r="22"/></clipPath></defs>
+      <g clip-path="url(#logoClipFooter)">
+        <rect x="2" y="2" width="22" height="22" fill="#22c55e"/>
+        <rect x="24" y="2" width="22" height="22" fill="#ef4444"/>
+        <rect x="2" y="24" width="22" height="22" fill="#eab308"/>
+        <rect x="24" y="24" width="22" height="22" fill="#3b82f6"/>
+      </g>
+      <circle cx="24" cy="24" r="22" fill="none" stroke="#0b0910" stroke-width="3"/>
+      <circle cx="24" cy="24" r="9" fill="#0b0910"/>
+      <path d="M25.5 17 L19.5 26 H23.5 L22 31.5 L29 21.5 H25 Z" fill="#ffb020"/>
+    </svg>
+    Built with vanilla JS and the Web Audio API — no sound files, no frameworks.
+  </footer>
+
+  </div><!-- /.page-shell -->
+
+  <!-- First-Visit Instructions Modal -->
+  <div id="instructions-overlay" class="hidden fixed inset-0 bg-black/70 flex items-center justify-center z-50 p-4">
+    <div class="card-theme border modal-pop rounded-2xl px-6 sm:px-8 py-7 max-w-md w-full text-center shadow-[0_0_40px_rgba(168,130,255,0.3)] max-h-[85vh] overflow-y-auto">
+      <h2 class="pixel-font text-lg text-purple-300 mb-6 tracking-wide leading-relaxed">HOW TO PLAY</h2>
+
+      <div class="text-left space-y-5 mb-6 text-sm text-muted-theme">
+        <section>
+          <p class="panel-title pixel-font" style="margin-bottom:8px;">THE GOAL</p>
+          <p>Simon plays a pattern of colored flashes and tones. Your job is to repeat it back exactly, in order. Each round adds one more color to the pattern, so the sequence keeps growing until someone makes a mistake.</p>
+        </section>
+
+        <section>
+          <p class="panel-title pixel-font" style="margin-bottom:8px;">CONTROLS</p>
+          <ul class="space-y-2.5">
+            <li class="flex gap-3"><span class="swatch bg-green-400 text-green-400 mt-1"></span><span>Tap or click a quadrant to play that color.</span></li>
+            <li class="flex gap-3"><span class="swatch bg-purple-300 text-purple-300 mt-1"></span><span>The board locks while Simon is playing, so taps can't jump ahead by accident.</span></li>
+            <li class="flex gap-3"><span class="swatch bg-yellow-400 text-yellow-400 mt-1"></span><span>The status line under the board always tells you whose turn it is.</span></li>
+          </ul>
+        </section>
+
+        <section>
+          <p class="panel-title pixel-font" style="margin-bottom:8px;">SOUND</p>
+          <p>Each color has its own tone, so you can play by ear as well as by eye. A wrong tap plays a low buzz and ends the run.</p>
+        </section>
+
+        <section>
+          <p class="panel-title pixel-font" style="margin-bottom:8px;">SCORING</p>
+          <p>ROUND on the scoreboard is how far you've gotten this run. BEST is your all-time high score, saved on this device. Session Stats in the side panel track games played and your best round for this browser session only.</p>
+        </section>
+
+        <section>
+          <p class="panel-title pixel-font" style="margin-bottom:8px;">GAME OVER</p>
+          <p>One wrong tap ends the run immediately. If you beat your saved BEST, it updates right away — no need to confirm anything.</p>
+        </section>
+      </div>
+
+      <button id="close-instructions-btn" class="w-full px-6 py-3 rounded-lg bg-purple-600 hover:bg-purple-500 transition-colors font-semibold tracking-wide">
+        Got it — let's play
+      </button>
+    </div>
+  </div>
+
+  <!-- Game Over Overlay -->
+  <div id="game-over-overlay" class="hidden fixed inset-0 bg-black/80 flex items-center justify-center z-50 fade-in">
+    <div class="card-theme border border-red-500/50 rounded-2xl px-8 sm:px-10 py-8 text-center shadow-[0_0_40px_rgba(239,68,68,0.4)] mx-4">
+      <h2 class="pixel-font text-xl text-red-500 mb-4 tracking-widest leading-relaxed">GAME<br>OVER</h2>
+      <p id="final-score" class="text-muted-theme mb-1">You reached round 0</p>
+      <p id="new-high-score-msg" class="text-yellow-300 text-sm mb-4 hidden">🏆 New high score!</p>
+      <button id="restart-btn" class="mt-2 px-6 py-2.5 rounded-lg bg-purple-600 hover:bg-purple-500 transition-colors font-semibold tracking-wide">
+        Play again
+      </button>
+    </div>
+  </div>
+
+<script>
+(() => {
+  'use strict';
+
+  // ---------- State ----------
+  const state = {
+    sequence: [],       // full sequence for this game
+    playerStep: 0,       // index of next expected click in the current sequence
+    round: 0,            // current round / score
+    highScore: Number(localStorage.getItem('simonHighScore')) || 0,
+    isPlaying: false,    // true while AI is playing sequence back (input locked)
+    isGameActive: false, // true once a game has started
+  };
+
+  // ---------- DOM refs ----------
+  const boardEl = document.getElementById('board');
+  const quads = Array.from(document.querySelectorAll('.quad'));
+  const centerBtn = document.getElementById('center-btn');
+  const scoreEl = document.getElementById('score');
+  const highScoreEl = document.getElementById('high-score');
+  const statusEl = document.getElementById('status');
+  const overlay = document.getElementById('game-over-overlay');
+  const finalScoreEl = document.getElementById('final-score');
+  const newHighMsgEl = document.getElementById('new-high-score-msg');
+  const restartBtn = document.getElementById('restart-btn');
+  const boardWrapper = document.getElementById('board-wrapper');
+  const themeToggleBtn = document.getElementById('theme-toggle');
+  const themeKnob = themeToggleBtn.querySelector('.knob');
+  const helpBtn = document.getElementById('help-btn');
+  const instructionsOverlay = document.getElementById('instructions-overlay');
+  const closeInstructionsBtn = document.getElementById('close-instructions-btn');
+  const viewGuideBtn = document.getElementById('view-guide-btn');
+  const statGamesEl = document.getElementById('stat-games');
+  const statSessionBestEl = document.getElementById('stat-session-best');
+  const statLastEl = document.getElementById('stat-last');
+
+  // Session-only stats (not persisted — reset on page reload, unlike high score)
+  const session = {
+    gamesPlayed: 0,
+    bestRound: 0,
+  };
+
+  // Pad scores to 2 digits, LED-display style ("00", "07", "23")
+  function formatScore(n) {
+    return String(n).padStart(2, '0');
+  }
+  highScoreEl.textContent = formatScore(state.highScore);
+
+  // ---------- Dark / Light theme ----------
+  // Priority: saved preference > OS preference > dark (default)
+  function getInitialTheme() {
+    const saved = localStorage.getItem('simonTheme');
+    if (saved === 'dark' || saved === 'light') return saved;
+    return window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches
+      ? 'light'
+      : 'dark';
+  }
+
+  function applyTheme(theme) {
+    document.documentElement.setAttribute('data-theme', theme);
+    themeKnob.textContent = theme === 'light' ? '☀️' : '🌙';
+    localStorage.setItem('simonTheme', theme);
+  }
+
+  applyTheme(getInitialTheme());
+
+  themeToggleBtn.addEventListener('click', () => {
+    const current = document.documentElement.getAttribute('data-theme');
+    applyTheme(current === 'light' ? 'dark' : 'light');
+  });
+
+  // ---------- First-visit instructions modal ----------
+  // Shown automatically the first time (no localStorage flag yet), then
+  // suppressed on every subsequent visit. Reopenable anytime via the "?" chip.
+  function showInstructions() {
+    instructionsOverlay.classList.remove('hidden');
+  }
+
+  function hideInstructions() {
+    instructionsOverlay.classList.add('hidden');
+    localStorage.setItem('simonHasVisited', 'true');
+  }
+
+  if (!localStorage.getItem('simonHasVisited')) {
+    showInstructions();
+  }
+
+  closeInstructionsBtn.addEventListener('click', hideInstructions);
+  helpBtn.addEventListener('click', showInstructions);
+  viewGuideBtn.addEventListener('click', showInstructions);
+  instructionsOverlay.addEventListener('click', (e) => {
+    if (e.target === instructionsOverlay) hideInstructions();
+  });
+
+  // ---------- Web Audio API setup ----------
+  // Single AudioContext reused for all tones (created lazily on first user gesture)
+  let audioCtx = null;
+  function getAudioCtx() {
+    if (!audioCtx) {
+      audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    }
+    return audioCtx;
+  }
+
+  // Distinct retro synth frequencies per color (classic Simon-esque tones)
+  const TONES = {
+    green: 329.63,  // E4
+    red: 261.63,    // C4
+    yellow: 392.00, // G4
+    blue: 220.00,   // A3
+  };
+
+  // Plays a short synth tone using an oscillator + gain envelope
+  function playTone(freq, duration = 0.35, type = 'triangle') {
+    const ctx = getAudioCtx();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+
+    osc.type = type;
+    osc.frequency.value = freq;
+
+    // Simple attack/decay envelope for a "synth" feel
+    const now = ctx.currentTime;
+    gain.gain.setValueAtTime(0, now);
+    gain.gain.linearRampToValueAtTime(0.35, now + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+
+    osc.start(now);
+    osc.stop(now + duration);
+  }
+
+  // Harsh buzzer sound for wrong answers / game over
+  function playBuzz() {
+    const ctx = getAudioCtx();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+
+    osc.type = 'sawtooth';
+    osc.frequency.value = 110; // low, harsh buzz
+
+    const now = ctx.currentTime;
+    gain.gain.setValueAtTime(0.3, now);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.6);
+
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+
+    osc.start(now);
+    osc.stop(now + 0.6);
+  }
+
+  // ---------- Helpers ----------
+  const COLORS = ['green', 'red', 'yellow', 'blue'];
+
+  // variant: '' | 'thinking' | 'your-turn' | 'error' — drives the ticker's color + glow
+  function setStatus(text, variant = '') {
+    statusEl.textContent = text;
+    statusEl.classList.remove('status-pop', 'status-thinking', 'status-your-turn', 'status-error');
+    void statusEl.offsetWidth; // force reflow so the pop-in animation replays every time
+    statusEl.classList.add('status-pop');
+    if (variant) statusEl.classList.add(`status-${variant}`);
+  }
+
+  function updateScoreDisplay() {
+    scoreEl.textContent = formatScore(state.round);
+  }
+
+  function lockBoard() {
+    state.isPlaying = true;
+    quads.forEach(q => q.classList.add('locked'));
+  }
+
+  function unlockBoard() {
+    state.isPlaying = false;
+    quads.forEach(q => q.classList.remove('locked'));
+  }
+
+  // Illuminate a quadrant + play its tone, then un-illuminate after `duration`
+  function flashQuad(color, duration = 400) {
+    return new Promise(resolve => {
+      const el = document.getElementById(color);
+      el.classList.add('lit', `lit-${color}`);
+      playTone(TONES[color]);
+
+      setTimeout(() => {
+        el.classList.remove('lit', `lit-${color}`);
+        setTimeout(resolve, 100); // brief gap before next flash
+      }, duration);
+    });
+  }
+
+  function sleep(ms) {
+    return new Promise(r => setTimeout(r, ms));
+  }
+
+  // ---------- Core Game Logic ----------
+
+  function startGame() {
+    state.sequence = [];
+    state.round = 0;
+    state.playerStep = 0;
+    state.isGameActive = true;
+    overlay.classList.add('hidden');
+    updateScoreDisplay();
+    centerBtn.innerHTML = '&bull;&bull;&bull;';
+    setStatus('Get ready…', 'thinking');
+
+    session.gamesPlayed += 1;
+    statGamesEl.textContent = formatScore(session.gamesPlayed);
+
+    nextRound();
+  }
+
+  async function nextRound() {
+    state.round += 1;
+    state.playerStep = 0;
+    updateScoreDisplay();
+    setStatus(`Round ${state.round} · Simon's turn`, 'thinking');
+
+    // Add a new random color to the sequence
+    state.sequence.push(COLORS[Math.floor(Math.random() * COLORS.length)]);
+
+    lockBoard();
+    await sleep(500);
+
+    for (const color of state.sequence) {
+      await flashQuad(color);
+    }
+
+    setStatus('Your turn — repeat it', 'your-turn');
+    unlockBoard();
+  }
+
+  function handleQuadClick(color) {
+    if (state.isPlaying || !state.isGameActive) return;
+
+    // Flash + play tone for player feedback
+    flashQuad(color, 250);
+
+    const expected = state.sequence[state.playerStep];
+
+    if (color !== expected) {
+      // Wrong color -> Game Over
+      handleGameOver();
+      return;
+    }
+
+    state.playerStep += 1;
+
+    if (state.playerStep === state.sequence.length) {
+      // Player completed the sequence correctly this round
+      lockBoard();
+      setStatus('Correct — next round loading…', 'thinking');
+      setTimeout(() => {
+        if (state.isGameActive) nextRound();
+      }, 900);
+    }
+  }
+
+  function handleGameOver() {
+    state.isGameActive = false;
+    lockBoard();
+    playBuzz();
+    boardWrapper.classList.add('shake');
+    setTimeout(() => boardWrapper.classList.remove('shake'), 400);
+    setStatus('Wrong color — game over', 'error');
+
+    const finalRound = state.round - 1 < 0 ? 0 : state.round - 1; // rounds fully cleared
+    const isNewHigh = finalRound > state.highScore;
+
+    if (isNewHigh) {
+      state.highScore = finalRound;
+      localStorage.setItem('simonHighScore', String(state.highScore));
+      highScoreEl.textContent = formatScore(state.highScore);
+      newHighMsgEl.classList.remove('hidden');
+    } else {
+      newHighMsgEl.classList.add('hidden');
+    }
+
+    finalScoreEl.textContent = `You reached round ${finalRound}`;
+    centerBtn.innerHTML = 'PRESS<br>START';
+
+    // Update session-stats panel (separate from the persisted all-time high score)
+    session.bestRound = Math.max(session.bestRound, finalRound);
+    statSessionBestEl.textContent = formatScore(session.bestRound);
+    statLastEl.textContent = formatScore(finalRound);
+
+    setTimeout(() => {
+      overlay.classList.remove('hidden');
+    }, 300);
+  }
+
+  // ---------- Event Listeners ----------
+  quads.forEach(q => {
+    q.addEventListener('click', () => handleQuadClick(q.dataset.color));
+  });
+
+  centerBtn.addEventListener('click', () => {
+    // Resume AudioContext on user gesture (required by browsers' autoplay policies)
+    getAudioCtx().resume();
+    if (!state.isPlaying) startGame();
+  });
+
+  restartBtn.addEventListener('click', () => {
+    overlay.classList.add('hidden');
+    startGame();
+  });
+
+})();
+</script>
+</body>
+</html>
